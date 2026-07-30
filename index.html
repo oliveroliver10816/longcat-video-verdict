@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>LongCat-Video-Avatar 1.5 — can it read the news?</title>
+<meta name="description" content="Hands-on diligence on Meituan's open-source talking-head video model: what it really costs, the vertical trick nobody documented, the bug that breaks long reads, and the four written rules that decide whether a synthetic news presenter can earn.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=Archivo+Expanded:wght@600;700&family=Inter+Tight:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#06080C; --panel:#0E131A; --panel2:#141B24; --rule:#212B36; --rule-soft:#181F28;
+  --ink:#E6EDF3; --dim:#8494A5; --dimmer:#566472;
+  --phos:#3FE0C8; --amber:#F2A93C; --drift:#FF4D6D; --audio:#8B7BE8;
+  --maxw:1120px;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%; scroll-behavior:smooth}
+body{margin:0; background:var(--bg); color:var(--ink);
+  font-family:"Inter Tight",system-ui,sans-serif; font-size:17px; line-height:1.62;
+  -webkit-font-smoothing:antialiased}
+img{max-width:100%; display:block}
+.wrap{max-width:var(--maxw); margin:0 auto; padding:0 24px}
+h2,h3{font-family:"Archivo",sans-serif}
+
+/* rail */
+.rail{position:sticky; top:0; z-index:60; background:rgba(6,8,12,.9);
+  backdrop-filter:blur(12px); border-bottom:1px solid var(--rule)}
+.rail-in{max-width:var(--maxw); margin:0 auto; padding:11px 24px; display:flex; gap:20px;
+  align-items:center; font-family:"IBM Plex Mono",monospace; font-size:11px;
+  letter-spacing:.1em; text-transform:uppercase; overflow-x:auto; scrollbar-width:none}
+.rail-in::-webkit-scrollbar{display:none}
+.rail a{color:var(--dimmer); text-decoration:none; white-space:nowrap; transition:color .18s}
+.rail a:hover,.rail a:focus-visible{color:var(--ink)}
+.rail .mark{color:var(--phos); font-weight:600; letter-spacing:.14em}
+
+/* hero */
+.hero{padding:74px 0 0}
+.eyebrow{font-family:"IBM Plex Mono",monospace; font-size:11.5px; letter-spacing:.18em;
+  text-transform:uppercase; color:var(--dimmer); margin-bottom:24px}
+.eyebrow span{color:var(--phos)}
+h1{font-family:"Archivo Expanded","Archivo",sans-serif; font-weight:700;
+  font-size:clamp(34px,5.6vw,62px); line-height:1.02; letter-spacing:-.02em;
+  margin:0 0 24px; max-width:19ch}
+h1 em{font-style:normal; color:var(--dimmer); display:block}
+.lede{font-size:clamp(17px,2.1vw,20.5px); color:var(--dim); max-width:64ch; margin:0 0 40px}
+.lede strong{color:var(--ink); font-weight:500}
+
+/* verdict strip */
+.vd{display:grid; grid-template-columns:repeat(3,1fr); gap:1px; background:var(--rule);
+  border:1px solid var(--rule); border-radius:6px; overflow:hidden; margin:0 0 56px}
+.vd div{background:var(--panel); padding:18px 20px}
+.vd dt{font-family:"IBM Plex Mono",monospace; font-size:10.5px; letter-spacing:.14em;
+  text-transform:uppercase; color:var(--dimmer); margin-bottom:8px}
+.vd dd{margin:0; font-family:"Archivo",sans-serif; font-weight:600; font-size:19px; line-height:1.2}
+.vd .no{color:var(--drift)} .vd .yes{color:var(--phos)} .vd .mid{color:var(--amber)}
+.vd small{display:block; font-family:"Inter Tight",sans-serif; font-weight:400;
+  font-size:13px; color:var(--dim); margin-top:6px; line-height:1.45}
+
+/* SIGNATURE: the segment chain */
+.chain-wrap{border:1px solid var(--rule); border-radius:8px; background:var(--panel);
+  padding:22px 22px 18px; margin:0 0 20px}
+.chain-head{display:flex; justify-content:space-between; align-items:baseline; gap:16px;
+  flex-wrap:wrap; font-family:"IBM Plex Mono",monospace; font-size:11px;
+  letter-spacing:.12em; text-transform:uppercase; color:var(--dimmer); margin-bottom:16px}
+.chain-head b{color:var(--ink); font-weight:600; letter-spacing:.06em}
+.chain{display:flex; gap:2px; height:70px; align-items:stretch; margin-bottom:2px}
+.blk{flex:1 1 0; min-width:0; position:relative; border-radius:2px;
+  background:var(--phos); transition:transform .16s, filter .16s; cursor:default}
+.blk:hover{transform:translateY(-3px); filter:brightness(1.25); z-index:2}
+.blk::after{content:""; position:absolute; left:0; top:0; bottom:0; width:14%;
+  background:rgba(6,8,12,.42)}
+.blk:first-child::after{display:none}
+.chain-ruler{display:flex; gap:2px; font-family:"IBM Plex Mono",monospace;
+  font-size:9.5px; color:var(--dimmer)}
+.chain-ruler span{flex:1 1 0; min-width:0; border-left:1px solid var(--rule);
+  padding:5px 0 0 3px; overflow:hidden; white-space:nowrap}
+.chain-legend{display:flex; gap:22px; flex-wrap:wrap; margin-top:16px;
+  font-family:"IBM Plex Mono",monospace; font-size:11px; color:var(--dim)}
+.chain-legend i{display:inline-block; width:9px; height:9px; border-radius:2px;
+  margin-right:7px; vertical-align:baseline}
+.ctrl{display:flex; align-items:center; gap:14px; margin-top:18px;
+  font-family:"IBM Plex Mono",monospace; font-size:11px; letter-spacing:.1em;
+  text-transform:uppercase; color:var(--dimmer)}
+.ctrl input[type=range]{flex:1; max-width:340px; accent-color:var(--phos)}
+.ctrl output{color:var(--phos); font-weight:600; letter-spacing:.04em}
+.chain-note{font-size:14px; color:var(--dim); margin:14px 0 0; max-width:74ch}
+.chain-note b{color:var(--drift); font-weight:600}
+
+/* sections */
+section{padding:64px 0; border-top:1px solid var(--rule-soft)}
+.sec-no{font-family:"IBM Plex Mono",monospace; font-size:11px; letter-spacing:.18em;
+  text-transform:uppercase; color:var(--phos); margin-bottom:14px}
+h2{font-weight:700; font-size:clamp(25px,3.5vw,36px); line-height:1.1;
+  letter-spacing:-.015em; margin:0 0 18px; max-width:26ch}
+h3{font-weight:600; font-size:19px; margin:38px 0 12px; letter-spacing:-.005em}
+p{margin:0 0 16px; max-width:70ch}
+p strong{font-weight:600}
+a.ln{color:var(--phos); text-decoration:none; border-bottom:1px solid rgba(63,224,200,.32)}
+a.ln:hover{border-bottom-color:var(--phos)}
+ul{max-width:70ch; padding-left:20px; margin:0 0 18px}
+li{margin-bottom:9px}
+.mono{font-family:"IBM Plex Mono",monospace; font-size:.92em; color:var(--phos)}
+
+/* tables */
+.tbl{width:100%; overflow-x:auto; margin:0 0 22px; border:1px solid var(--rule); border-radius:6px}
+table{width:100%; border-collapse:collapse; font-size:14.5px; min-width:560px}
+th,td{text-align:left; padding:11px 14px; border-bottom:1px solid var(--rule-soft)}
+th{font-family:"IBM Plex Mono",monospace; font-size:10.5px; letter-spacing:.12em;
+  text-transform:uppercase; color:var(--dimmer); background:var(--panel2); font-weight:500}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover{background:rgba(255,255,255,.018)}
+td.num{font-family:"IBM Plex Mono",monospace; text-align:right; white-space:nowrap}
+.win{color:var(--phos); font-weight:600} .lose{color:var(--drift); font-weight:600}
+.warnc{color:var(--amber); font-weight:600}
+
+/* callouts */
+.call{border-left:2px solid var(--phos); background:var(--panel);
+  padding:18px 20px; margin:0 0 22px; border-radius:0 6px 6px 0}
+.call.bad{border-left-color:var(--drift)}
+.call.warn{border-left-color:var(--amber)}
+.call .tag{font-family:"IBM Plex Mono",monospace; font-size:10.5px; letter-spacing:.14em;
+  text-transform:uppercase; color:var(--phos); display:block; margin-bottom:9px}
+.call.bad .tag{color:var(--drift)} .call.warn .tag{color:var(--amber)}
+.call p:last-child{margin-bottom:0}
+
+/* quote of policy */
+blockquote{margin:0 0 18px; padding:16px 20px; background:var(--panel2);
+  border:1px solid var(--rule); border-radius:6px; font-size:15.5px; color:var(--ink)}
+blockquote p{margin:0 0 10px} blockquote p:last-child{margin:0}
+blockquote cite{display:block; margin-top:11px; font-style:normal;
+  font-family:"IBM Plex Mono",monospace; font-size:11px; letter-spacing:.06em; color:var(--dimmer)}
+
+/* copy block */
+.cb{position:relative; margin:0 0 22px}
+.cb pre{margin:0; background:var(--panel2); border:1px solid var(--rule); border-radius:6px;
+  padding:16px 18px; overflow-x:auto; font-family:"IBM Plex Mono",monospace;
+  font-size:13px; line-height:1.62; color:var(--ink)}
+.cb button{position:absolute; top:9px; right:9px; background:var(--panel);
+  border:1px solid var(--rule); color:var(--dim); border-radius:4px; cursor:pointer;
+  font-family:"IBM Plex Mono",monospace; font-size:10px; letter-spacing:.1em;
+  text-transform:uppercase; padding:5px 9px; transition:color .16s, border-color .16s}
+.cb button:hover{color:var(--phos); border-color:var(--phos)}
+.cb button.ok{color:var(--phos); border-color:var(--phos)}
+
+/* verdict rows */
+.rank td:first-child{font-weight:600}
+.badge{font-family:"IBM Plex Mono",monospace; font-size:10px; letter-spacing:.1em;
+  text-transform:uppercase; padding:3px 7px; border-radius:3px; white-space:nowrap}
+.badge.go{background:rgba(63,224,200,.14); color:var(--phos); border:1px solid rgba(63,224,200,.3)}
+.badge.test{background:rgba(242,169,60,.13); color:var(--amber); border:1px solid rgba(242,169,60,.3)}
+.badge.no{background:rgba(255,77,109,.12); color:var(--drift); border:1px solid rgba(255,77,109,.3)}
+
+footer{padding:52px 0 70px; border-top:1px solid var(--rule); color:var(--dimmer); font-size:14px}
+footer p{max-width:70ch}
+
+@media (max-width:760px){
+  .vd{grid-template-columns:1fr}
+  .chain{height:56px}
+  .chain-ruler{display:none}
+  section{padding:48px 0}
+}
+@media (prefers-reduced-motion:reduce){
+  *{transition:none !important; scroll-behavior:auto !important}
+}
+</style>
+</head>
+<body>
+
+<nav class="rail"><div class="rail-in">
+  <span class="mark">LongCat-Video-Avatar 1.5</span>
+  <a href="#what">What it is</a>
+  <a href="#can">Can it</a>
+  <a href="#should">Should it</a>
+  <a href="#demand">Demand</a>
+  <a href="#use">What it's worth</a>
+  <a href="#test">The test</a>
+  <a href="#numbers">Numbers</a>
+</div></nav>
+
+<header class="hero"><div class="wrap">
+  <div class="eyebrow">Hands-on diligence · <span>30 July 2026</span> · code, weights and policy read directly</div>
+  <h1>It can read the news. <em>It just shouldn't.</em></h1>
+  <p class="lede">Meituan open-sourced a talking-head video model under <strong>MIT</strong> that holds a face steady for minutes and beats HeyGen in its authors' own head-to-head. The news-reader build is technically real and cheap. Then you read the four rules that actually decide whether it earns — and <strong>every one of them was written for exactly this idea.</strong></p>
+
+  <dl class="vd">
+    <div><dt>As a news reader</dt><dd class="no">No</dd><small>Not the tech and not the cost — the best-funded AI anchor on YouTube averages <strong>27 views</strong> an upload.</small></div>
+    <div><dt>As a video model</dt><dd class="yes">Genuinely good</dd><small>Best-in-class segment seams: <strong>0.8%</strong> jumpcut defects vs InfiniteTalk's 13.9%, and it beats HeyGen on lip-sync.</small></div>
+    <div><dt>What to do with it</dt><dd class="mid">Short, vertical, presenter-fronted</dd><small>It was preference-tuned to <strong>16.5 seconds</strong>. That is reel length, not broadcast length.</small></div>
+  </dl>
+
+  <div class="chain-wrap">
+    <div class="chain-head">
+      <span>Signature constraint · <b>the segment chain</b></span>
+      <span id="chain-spec">19 segments · 61.3 s · 25 fps</span>
+    </div>
+    <div class="chain" id="chain"></div>
+    <div class="chain-ruler" id="ruler"></div>
+    <div class="ctrl">
+      <label for="len">Target length</label>
+      <input type="range" id="len" min="1" max="94" value="19" step="1" aria-describedby="chain-spec">
+      <output id="out">61.3 s</output>
+    </div>
+    <div class="chain-legend">
+      <span><i style="background:var(--phos)"></i>93-frame segment</span>
+      <span><i style="background:rgba(6,8,12,.55);outline:1px solid var(--rule)"></i>13 conditioning frames reused</span>
+      <span><i style="background:var(--drift)"></i>accumulating lip drift</span>
+    </div>
+    <p class="chain-note">The model never generates more than <span class="mono">93</span> frames at once. Length comes from chaining: the first block is 3.72 s, every later block adds 3.20 s because 13 frames are spent re-conditioning on the previous one. A five-minute read is <span class="mono">94</span> blocks in sequence — and on the fast path the maintainers confirm <b>the lips get progressively redder the longer the chain runs.</b></p>
+  </div>
+</div></header>
+
+<main>
+
+<section id="what"><div class="wrap">
+  <div class="sec-no">01 — What you are actually looking at</div>
+  <h2>Two different models with confusingly similar names</h2>
+  <p>Nearly every article about this repo describes the wrong model. There are two families, and only one of them can talk.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Model</th><th>What it does</th><th class="num">Params</th><th>Released</th></tr></thead>
+    <tbody>
+      <tr><td><strong>LongCat-Video</strong></td><td>Text-to-video, image-to-video, video-continuation. No audio, no speech, no mouth.</td><td class="num">13.6B</td><td>25 Oct 2025</td></tr>
+      <tr><td><strong>LongCat-Video-Avatar</strong></td><td>Audio-driven talking human. wav2vec2 audio encoder.</td><td class="num">~15.9B</td><td>16 Dec 2025</td></tr>
+      <tr><td><strong>LongCat-Video-Avatar 1.5</strong> <span class="badge go">the one that matters</span></td><td>Same, upgraded to Whisper-large-v3, 8-step distilled, INT8 build shipped.</td><td class="num">~15.9B</td><td>21 May 2026</td></tr>
+    </tbody>
+  </table></div>
+  <p>The <strong>13.6B</strong> figure everyone quotes belongs to the base video model. The avatar DiT is larger — its weight index reports <span class="mono">total_size = 31,705,833,600</span> bytes, which at bf16 is <strong>15.85B parameters</strong>, because audio cross-attention layers were inserted into every block.</p>
+  <p>Licence is genuinely <strong>MIT</strong>, on both code and weights. Commercial use is fine, output is unencumbered, and you may resell what you make with it. It grants no Meituan trademark or patent rights, which matters only if you were planning to use their name.</p>
+  <div class="call"><span class="tag">Worth knowing who built it</span>
+    <p>LongCat-Video-Avatar is not a competitor to MultiTalk / InfiniteTalk — it is <strong>the same team's successor line</strong>. Six authors are shared, including 1.5's project lead. That is why MeiGen-AI hosts the project page for a Meituan repo, and it explains the benchmark result below that otherwise looks like an error.</p>
+  </div>
+</div></section>
+
+<section id="can"><div class="wrap">
+  <div class="sec-no">02 — Can it read the news</div>
+  <h2>Technically yes, and the authors built it for exactly that</h2>
+  <p>This is not a stretch of the model's purpose. Its own evaluation benchmark lists <strong>"News Broadcasting"</strong> first among the scenarios it was tested on, and the demo figure leads with a broadcast-style presenter. The capability is real:</p>
+  <ul>
+    <li><strong>It holds a face across minutes.</strong> Frame-jumpcut defects appear on <span class="mono">0.8%</span> of samples versus InfiniteTalk's <span class="mono">13.9%</span> — 17× better, and best of the eight systems tested. This is the one place its video-continuation pretraining pays off decisively, and it is precisely what long-form talking video needs.</li>
+    <li><strong>Lip-sync leads the field</strong>, on the field's own weak terms: a <span class="mono">31.6%</span> expert-flagged defect rate, against HeyGen 33.3%, Kling 38.1%, OmniHuman-1.5 40.7%, Hedra 61.8%.</li>
+    <li><strong>Two people can converse in one shot.</strong> Multi-stream audio drives two speakers with separate tracks — a capability almost nothing else open-source has, and where its lead is largest (2.730 vs InfiniteTalk's 2.339).</li>
+    <li><strong>It runs on hardware you own.</strong> More on that below, but the short version: your 96 GB card runs the full-precision model alone.</li>
+  </ul>
+
+  <h3>The vertical trick that isn't documented anywhere</h3>
+  <p>Every write-up on this model — and both of my own research passes — says it outputs landscape only, because the demo script hardcodes <span class="mono">480×832</span> and <span class="mono">768×1280</span>. That is true of one code path and false of the other.</p>
+  <p>Tracing it properly: <span class="mono">generate_at2v()</span> receives hardcoded height and width. But <span class="mono">generate_ai2v()</span> — the image-conditioned path — receives only <span class="mono">resolution</span>, then calls <span class="mono">get_condition_shape()</span>, which measures <em>your reference photo's</em> aspect ratio and snaps it to the nearest entry in a 31-row bucket table. That table contains portrait rows. The closest to 9:16 is <span class="mono">'1.70': [1248, 736]</span> — <strong>736 wide × 1248 high</strong>. Then the continuation loop re-reads the size from the frame it just made, so vertical propagates through the entire chain.</p>
+  <div class="cb">
+    <pre># vertical, no code changes: feed a PORTRAIT reference photo and use ai2v
+torchrun --nproc_per_node=1 run_demo_avatar_single_audio_to_video.py \
+  --checkpoint_dir=./weights/LongCat-Video-Avatar-1.5 \
+  --stage_1=ai2v \
+  --input_json=my_portrait_case.json \
+  --resolution=720p \
+  --num_segments=19 \
+  --model_type=avatar-v1.5 --use_distill</pre>
+    <button type="button" onclick="cp(this)">copy</button>
+  </div>
+  <div class="call warn"><span class="tag">Verified in the code, untested in output</span>
+    <p>The code path is unambiguous. What I cannot tell you from reading source is whether portrait <em>quality</em> holds up, because the training table only says "480p + 720p × 93 frames" without naming aspects, and the 508-case benchmark never states one. No hosted endpoint exposes an aspect parameter either, so this is a local-only capability. <strong>It is the single highest-value thing to test first</strong> — and section 05 shows how to settle it for 20 cents.</p>
+  </div>
+
+  <h3>The bug that specifically breaks long reads</h3>
+  <div class="call bad"><span class="tag">Confirmed by the maintainers, unfixed</span>
+    <p>Repo issue #113: turning on <span class="mono">--use_distill</span> — the fast 8-step path you want — makes the presenter's <strong>lips get progressively redder over a long video</strong>. The maintainer's reply: <span class="mono">"嘴唇红是DMD LoRA 引入的。这个问题我们还在优化中"</span> — the red lips come from the DMD distillation LoRA, still being worked on. Asked for a timeline, they answered <span class="mono">"不太好确定"</span> — can't say. A second user confirms <span class="mono">"确实越来越红"</span>, it really does get redder.</p>
+    <p>This lands exactly on the use case. A 15-second clip is fine. A five-minute read is 94 chained segments, and the defect compounds along the chain.</p>
+  </div>
+  <p>The alternative is the undistilled base model at <strong>150 forward passes instead of 8</strong> — 18.75× the compute. But here is the genuinely counterintuitive part, from the authors' own Table 2: the distilled model is <em>better</em> on two of four quality axes.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Variant</th><th class="num">Human-likeness ↑</th><th class="num">Rationality issues ↓</th><th class="num">Stability issues ↓</th><th class="num">Consistency issues ↓</th><th class="num">Forward passes</th></tr></thead>
+    <tbody>
+      <tr><td>Base (50 steps)</td><td class="num win">3.389</td><td class="num lose">51.5%</td><td class="num lose">12.3%</td><td class="num">6.2%</td><td class="num">150</td></tr>
+      <tr><td>Fast (8-step distill)</td><td class="num">3.336</td><td class="num win">32.4%</td><td class="num win">4.3%</td><td class="num win">5.9%</td><td class="num win">8</td></tr>
+    </tbody>
+  </table></div>
+  <p>So the fast path costs you <strong>1.6% of human-likeness</strong> and buys 18.75× less compute plus markedly fewer distortion and stability defects. Use <span class="mono">--use_distill</span>. Accept the reddening lips, or keep every clip short enough that it doesn't show.</p>
+
+  <h3>What it costs, measured rather than claimed</h3>
+  <p>Meituan publishes no VRAM figure and no timing figure anywhere — not the README, not the model card, not either tech report. The only real numbers come from two users who measured independently and then reconciled:</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Source</th><th>Card</th><th class="num">s / 3.72 s segment</th><th class="num">s / step</th><th class="num">GPU-hr per finished minute</th></tr></thead>
+    <tbody>
+      <tr><td>Issue #115 thread</td><td>H100 SXM 80 GB</td><td class="num">62.7</td><td class="num">7.8</td><td class="num">0.33</td></tr>
+      <tr><td>Issue #117</td><td>L20 48 GB</td><td class="num">184.6</td><td class="num">23.1</td><td class="num">0.96</td></tr>
+    </tbody>
+  </table></div>
+  <p>Those two agree: 23.1 ÷ 7.8 = <strong>2.96×</strong>, about the right L20-to-H100 gap. Both are 480p with INT8 and distillation. At those rates, renting costs roughly <strong>$0.30–$1.00 per finished minute at 480p</strong>. Cost is not what stops this project.</p>
+  <div class="call"><span class="tag">On your rig specifically</span>
+    <p>The full bf16 weight set is <strong>48.9 GB</strong> — DiT 31.7, text encoder ~11.4, Whisper 3.1, LoRA 2.5, VAE 0.3 — all resident at once, because the shipped code calls <span class="mono">pipe.to(gpu)</span> with no offloading. Your <strong>RTX 6000 Pro Blackwell 96 GB runs that alone</strong>, with ~47 GB spare for activations. No INT8, no quantization, no community patch, no renting. Run it single-GPU on that card and leave the 5090 for the audio and encode work — do <em>not</em> pair them with <span class="mono">context_parallel_size=2</span>, because context parallel splits the sequence evenly and the 32 GB card becomes the bottleneck.</p>
+  </div>
+  <div class="call warn"><span class="tag">First thing that will break</span>
+    <p><span class="mono">requirements.txt</span> pins <span class="mono">torch==2.6.0</span> and the README installs <span class="mono">torch 2.6.0+cu124</span>. <strong>cu124 ships no <span class="mono">sm_120</span> kernels, and both your cards are sm_120.</strong> You need a cu128 build of torch ≥ 2.7 and <span class="mono">flash_attn</span> rebuilt against it — or switch the attention backend to xformers/SDPA in <span class="mono">weights/LongCat-Video/dit/config.json</span>, which the README says is supported. Also: <span class="mono">torchao==0.17.0</span> is broken on torch 2.6; known-good pairs are 2.6.0+0.10.0 or 2.7.1+0.7.</p>
+  </div>
+  <p>One more practical note: the README's download commands pull <strong>~147 GB</strong>, but <span class="mono">23 GB of that is the whisper folder</span> shipping redundant flax, fp32 and <span class="mono">.bin</span> mirrors when only <span class="mono">model.safetensors</span> (2.9 GB) is ever loaded. Pull selectively and the real footprint is about <strong>42 GB</strong>. Note also that the avatar pipeline hardcodes a path to the base <span class="mono">LongCat-Video</span> repo as a sibling directory, so you need both.</p>
+</div></section>
+
+<section id="should"><div class="wrap">
+  <div class="sec-no">03 — Should it</div>
+  <h2>Four written rules decide this, and none of them is the AI rule</h2>
+  <p>The instinct is that the risk here is "platforms ban AI." That is not the rule. <strong>No platform bans AI content; all of them ban unoriginal content</strong> — and a synthetic presenter reading news copy trips originality rules, not AI rules. Here is the text, quoted at length because partial quotes on this topic are how people get this wrong.</p>
+
+  <h3>1. YouTube's reused-content rule describes the build exactly</h3>
+  <blockquote>
+    <p>"Content that <strong>exclusively features readings of other materials you did not originally create</strong>, like text from websites or <strong>news feeds</strong>."</p>
+    <p>"Reused content refers to channels that repurpose content that's already on YouTube or another online source without adding significant original commentary, substantive modifications, or educational or entertainment value."</p>
+    <p>"Our reused content policy applies to <strong>your channel as a whole</strong>."</p>
+    <cite>YouTube channel monetization policies — "Reused content"</cite>
+  </blockquote>
+  <p>"LLM summarises an RSS feed, avatar reads it out" is the literal wording of that first bullet. AI is not mentioned and does not need to be. And the penalty is <strong>channel-level, not video-level</strong> — one bad batch takes the channel's monetization, not the batch's.</p>
+  <p>The escape hatch is written into the same section: content that <strong>"primarily features the uploading creator"</strong> or adds <strong>"significant original commentary"</strong>. The distinction the rule draws is <em>reading</em> versus <em>saying something about</em>.</p>
+
+  <h3>2. YouTube's AI-persona rule names politics, with no harm test</h3>
+  <blockquote>
+    <p>"This policy refers to channels that use AI-generated personas to deliver information on sensitive topics. This includes any content that presents itself as a <strong>human expert providing advice</strong> to viewers on topics such as health, legal issues, finances, or <strong>politics</strong>. To protect viewers who may be confused or otherwise negatively impacted by this content, channels uploading this content <strong>will not be allowed to monetize</strong>."</p>
+    <cite>YouTube channel monetization policies — "AI Personas Related to Sensitive Topics"</cite>
+  </blockquote>
+  <p>Read it precisely, because it cuts both ways. The trigger is <strong>"presents itself as a human expert providing advice"</strong> — and all three of YouTube's own examples are advice-giving: an AI doctor diagnosing, AI podcast hosts giving investment tips, AI personas interpreting law. <strong>Reading a factual news item is not advice</strong>, so a straight read is arguably outside this rule. But the moment your presenter editorialises on politics, health or money — which is what makes news watchable — it becomes an AI persona advising on a listed sensitive topic. There is no labelling exemption and no intent test written in. I checked: the section contains no qualifying "and could…" clause.</p>
+
+  <h3>3. TikTok prohibits the look, not the technology</h3>
+  <blockquote>
+    <p>NOT ALLOWED: "AIGC or significantly edited content that misleads about a matter of public importance, such as: <strong>Content made to look like it comes from a real news source</strong>."</p>
+    <cite>TikTok Community Guidelines — Edited Media and AI-Generated Content</cite>
+  </blockquote>
+  <p>This is the hardest constraint on any of the five platforms, and it is a <strong>removal</strong> rule rather than a monetization rule. It bans an aesthetic: a desk, a lower-third chyron, station-style branding on a synthetic anchor. Notably, TikTok's Creator Rewards rules contain <strong>no news exclusion and no AI exclusion at all</strong> — the eligibility bar is originality, 1080p, and over one minute. Generic text-to-speech is explicitly exempt from the disclosure requirement; a synthetic <em>face</em> still needs the AIGC label.</p>
+
+  <h3>4. On X, news itself is the restricted category</h3>
+  <blockquote>
+    <p>Restricted Content, category 4 — "Sensitive Content: Content relating to tragedy, conflict, mass violence, or exploitation of controversial political or social issues": "Natural or industrial disasters", "Violent attacks against civilians", "Civic disorder", "<strong>War and armed conflict</strong>", "<strong>Debatable social issues</strong>".</p>
+    <cite>X Creator Monetization Standards (archived 21 July 2026)</cite>
+  </blockquote>
+  <p>X is the only platform where the substance of hard news is a named monetization-restricted category, and it also demands paid Premium, identity verification, and 5,000,000 organic impressions in 90 days. Its only AI rule is narrow: armed-conflict depictions must be disclosed.</p>
+
+  <h3>And Meta demonetizes this category in bulk, by its own numbers</h3>
+  <p>Meta's DSA transparency report for Facebook covering H1 2025 records <strong>893,650</strong> monetary restrictions on content in the EU, of which <strong>"Tragedy or Conflict" 150,071</strong> and <strong>"Debated Social Issue" 44,545</strong>. Every row shows restriction automation volume equal to restriction volume — <strong>100% automated</strong>. That is the substance of news, demonetized at scale by machine.</p>
+
+  <div class="call bad"><span class="tag">The answer to the question you actually asked</span>
+    <p><strong>On none of the five platforms is there a written rule saying a clearly-labelled AI presenter reading factual news can be monetized.</strong> It is not written anywhere. The closest affirmative sentence in existence is YouTube's "Disclosing AI content won't limit a video's audience or impact its eligibility to earn money" — which is about the label, never about the format. Meanwhile four separate written rules cut against it. There is no compliance checklist to satisfy, which means enforcement is discretionary and reviewer-driven, and <strong>the risk cannot be engineered to zero — only reduced.</strong></p>
+  </div>
+
+  <p>One correction to a common belief, in the model's favour: <strong>there is no blanket news demonetization on YouTube.</strong> News is not among the 15 non-advertiser-friendly topics, and "non-graphic, main topic news coverage of controversial issues" is explicitly allowed to earn. But "Sensitive events" — civil emergencies, disasters, terrorism, conflict — "applies even if the content contains no graphic imagery," and Google "may prevent monetization of any content related to a sensitive event." So the highest-CTR news is exactly the news whose RPM is structurally unpredictable.</p>
+  <div class="call warn"><span class="tag">A trap specific to vertical news clips</span>
+    <p>On Shorts, non-original views are simply <strong>not counted</strong> toward the Creator Pool rather than penalised visibly. Enforcement is silent and financial. A vertical news-clip channel that trips this looks like it has bad RPM, not a policy problem — so it gets misdiagnosed for months.</p>
+  </div>
+</div></section>
+
+<section id="demand"><div class="wrap">
+  <div class="sec-no">04 — The finding that actually settles it</div>
+  <h2>Nobody is watching AI news anchors</h2>
+  <p>The policy section above is the argument people expect. It is not the one that matters. <strong>The binding constraint is demand, and a cheaper generator cannot fix demand.</strong></p>
+
+  <div class="call bad"><span class="tag">The single most useful number in this document</span>
+    <p>India Today Group runs <strong>"Aajtak AI"</strong> — AI Anchor Sana — the best-resourced AI news anchor on YouTube. The channel has <strong>90,700 subscribers</strong>. Its <strong>20 most recent uploads averaged 26.6 views each</strong>, in a range of 16 to 42.</p>
+    <p>That is a view-to-subscriber ratio of <strong>0.029%</strong>. A billion-dollar broadcaster, with a professional script and voice pipeline, an existing audience, and free cross-promotion across Aaj Tak's properties, <strong>cannot get an AI anchor past about 27 views a video.</strong></p>
+  </div>
+
+  <p>The rest of the category reads the same way:</p>
+  <ul>
+    <li><strong>Channel 1 AI</strong> — the company that raised money as "the world's first AI-powered news network" — has <strong>122 YouTube subscribers</strong>, a newest upload dated September 2024, and a top video with 113 views. It now sells B2B tooling to newsrooms instead. <strong>The flagship venture in this exact category pivoted from selling AI news to viewers, to selling AI production tools to the people who make news.</strong> That is the market telling you where the money is.</li>
+    <li><strong>Odisha TV's "Lisa"</strong>, India's first regional-language AI anchor, has no visible output after 17 February 2025 — and the ten newest articles under her byline all posted that day inside a seven-minute window, which reads as a batch import rather than daily anchoring. Press coverage of AI anchors keeps running long after the anchors stop working; a launch article is not evidence of an operating business.</li>
+    <li><strong>No verifiable case exists of anyone earning documented money from a fully-synthetic-presenter news channel.</strong> Every earnings claim traces back to a Medium post or a Gumroad page selling a course — no Studio screenshot, no payout statement, no third-party confirmation. The observable business model in this category is <em>selling the dream</em>, not running the channel.</li>
+  </ul>
+
+  <h3>And enforcement escalates rather than plateaus</h3>
+  <p>In January 2026 YouTube <strong>permanently terminated 11 channels and wiped content from 5 more</strong> under the inauthentic-content policy — 16 channels totalling roughly <strong>35 million subscribers and 4.7 billion lifetime views</strong>. The largest named casualty, CuentosFacinantes, had 5.9M subscribers and 1.2B views. <strong>Scale is not protection.</strong></p>
+  <p>The arc worth studying is Screen Culture and KH Studio, AI trailer channels with 2M+ combined subscribers: demonetized after an investigation → regained monetization by adding "parody" and "concept trailer" to titles → <strong>terminated outright in December 2025.</strong> Any plan whose survival depends on a labelling workaround has a documented half-life of about eight months.</p>
+
+  <h3>Even if people watched, news is a poor-paying niche</h3>
+  <p>From real YouTube Studio data across 300 channels and 3,595 monetized channel-months (May 2025 – May 2026):</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Niche</th><th class="num">Median RPM</th><th class="num">Views needed for $1,000</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Education &amp; Science</strong></td><td class="num win">$10.22</td><td class="num">~98,000</td></tr>
+      <tr><td>All-niche median</td><td class="num">~$2.30</td><td class="num">~435,000</td></tr>
+      <tr><td><strong>News &amp; Politics</strong></td><td class="num lose">$2.60</td><td class="num lose">~385,000</td></tr>
+      <tr><td>Business &amp; Finance</td><td class="num lose">$2.01</td><td class="num">~498,000</td></tr>
+    </tbody>
+  </table></div>
+  <p>This inverts the usual advice. <strong>Finance is not the top RPM niche in real Studio data — Education &amp; Science is, by roughly 4×, and it beats finance 5 to 1.</strong> News &amp; Politics is capped at a $4.51 Studio CPM because many advertisers exclude news and political content by default, and its Q4 seasonal lift is only +7%. If the goal is revenue per thousand views, the format to build is <strong>explainer</strong>, not news.</p>
+
+  <div class="call warn"><span class="tag">The trap for a high-volume vertical plan</span>
+    <p>Shorts RPM runs <strong>$0.07–$0.20 per 1,000 views</strong> — 3–14% of long-form — reaching $0.328 on a US-heavy audience. One million Shorts views earns roughly <strong>$300</strong>.</p>
+    <p>Worse, in a within-channel comparison the same channels earned <strong>$4.58 RPM in months with no Shorts and $1.84 in months with Shorts</strong> — a 60% drop — with a dose-response running from $4.99 at zero Shorts/month down to <strong>$1.15 at 21+ Shorts/month.</strong> Causality is unproven and the analysts say so. But a plan built on "generate twenty-plus AI news shorts a month" sits precisely at the worst point of that curve, and may drag the whole channel's rate down with it.</p>
+  </div>
+
+  <h3>Where the same technology is unambiguously a real business</h3>
+  <p>The talking-head avatar format has genuine nine-figure commercial value. It just is not paid for by viewers on a feed.</p>
+  <ul>
+    <li><strong>Synthesia</strong>: ~$146M ARR (Sept 2025), $4B post-money valuation, 65,000+ customers including 90% of the Fortune 100, about <strong>70% enterprise</strong>.</li>
+    <li><strong>HeyGen</strong>: ~$95M ARR (Sept 2025), up from $57.5M at end-2024. Its documented wins are <strong>ad creative and localization, not news</strong> — Icon.me licensed it at <strong>$0.99 per ad generation</strong> for brands needing product-testimonial variants, and Trivago cut video production time 50% by localizing TV ads across <strong>30 markets</strong>.</li>
+    <li>By contrast, <strong>Aitana</strong> — the most-cited AI influencer — averages about <strong>€3,000/month, with an eleven-person team behind her.</strong></li>
+  </ul>
+  <p>Hold two numbers side by side. The market pays about <strong>$0.99 for one synthetic-presenter clip that has a commercial job to do.</strong> A thousand Shorts views of the same clip, posted as content, pays about <strong>$0.20.</strong> That ratio is the whole strategy.</p>
+</div></section>
+
+<section id="use"><div class="wrap">
+  <div class="sec-no">05 — What it's actually worth</div>
+  <h2>Where a synthetic presenter actually makes money</h2>
+  <p id="use-intro">Ranked by money per hour of your time, weighted by the probability it survives platform review. Two findings drive this ranking, and both invert the obvious reading.</p>
+
+  <div class="call"><span class="tag">Inversion 1 — long duration is not the unlock</span>
+    <p>RLHF preference-tuning used a <strong>maximum rollout of 5 clips ≈ 16.52 seconds</strong>. Everything past that is outside the window the model was actually optimised for, and the authors concede long-horizon output suffers motion repetition. <strong>16.5 seconds is, by coincidence, exactly short-form reel length.</strong> The model is best precisely where the shortest content lives — not in the five-minute read the headline promises.</p>
+  </div>
+  <div class="call"><span class="tag">Inversion 2 — the defect rate picks the business model for you</span>
+    <p>The shipped fast model has a <strong>32.4% physical-rationality defect rate and 45.0% harmony defect rate</strong> by its authors' expert panel. Roughly one clip in three has a visible physics or anatomy problem. A <em>generate-and-curate</em> pipeline — render five, keep two — absorbs that happily. A <em>client deliverable</em> does not, because rerolls and revision rounds are billed in your hours. <strong>That ranks feed content above paid service work, on economics rather than taste.</strong></p>
+  </div>
+
+  <div class="tbl"><table class="rank">
+    <thead><tr><th>#</th><th>Use case</th><th>Why this model specifically</th><th>What kills it</th><th>Call</th></tr></thead>
+    <tbody>
+      <tr><td class="num">1</td><td>Presenter-fronted vertical short-form, per-view monetized</td><td>Vertical works today via <span class="mono">ai2v</span>; 16.5 s is the model's tuned sweet spot; marginal cost is electricity on your 96 GB card. Replaces narration-over-stock-footage — the exact shape platforms call mass-produced — with a visible presenter delivering an original script.</td><td>Meta publishes no per-view rate, so income can't be modelled from outside; the programme is invite-only.</td><td><span class="badge go">GO</span></td></tr>
+      <tr><td class="num">2</td><td>Two-person single-shot dialogue</td><td><strong>Only 3 of the 8 benchmarked systems can do it at all</strong> — LongCat 1.0, 1.5 and InfiniteTalk. HeyGen, Kling, Hedra, OmniHuman-1.5 and OmniAvatar were all tested single-person-only because they lack the capability. This is the one thing that escapes the $5 commodity floor.</td><td>Thinnest-trained path in the model — the multi-person stage got <strong>2k of 211k iterations (0.95%)</strong>, and v1.0 scores better than v1.5 on it. Hard ceiling of exactly two speakers.</td><td><span class="badge go">GO</span></td></tr>
+      <tr><td class="num">3</td><td>Non-human or stylized host — animal, anime, mascot</td><td>Explicitly supported, and the <strong>cheapest risk reduction available</strong>: an obviously-synthetic host makes the AI label cost nothing in trust, takes the output outside the consumer-testimonial frame entirely, and makes the 32.4% physics defect rate largely irrelevant because nobody expects a cartoon to obey anatomy.</td><td>Narrower audience ceiling than a human presenter in some niches.</td><td><span class="badge go">GO</span></td></tr>
+      <tr><td class="num">4</td><td>Ad creative and localized variants</td><td>The market's proven price point: Icon.me licensed HeyGen at <strong>$0.99 per ad generation</strong>, and Trivago cut production time 50% localizing across 30 markets. Here a clip has a commercial job, so it earns ~5× what the same clip earns as content.</td><td>Language risk — see the gate below. Zero published evidence outside Chinese and English.</td><td><span class="badge test">TEST</span></td></tr>
+      <tr><td class="num">5</td><td>Long-form explainer with a synthetic presenter</td><td><strong>Education &amp; Science pays $10.22 median RPM</strong> — 4× the all-niche median and 5× finance. A presenter is explicitly allowed: "using AI to visualize a unique character and narrative you invented."</td><td>56–94 serial segments with compounding drift and the reddening-lip bug. No parallelism — segment <em>n</em> needs segment <em>n−1</em>.</td><td><span class="badge test">TEST</span></td></tr>
+      <tr><td class="num">6</td><td>Dubbing / relipping existing footage</td><td>Video-continuation plus audio-driven lips is the right mechanism, and Whisper-large-v3 is multilingual so it plausibly transfers.</td><td>Nobody has measured it. Lip shapes are language-specific and the benchmark is CN/EN only.</td><td><span class="badge test">TEST</span></td></tr>
+      <tr><td class="num">7</td><td>Selling "avatar minutes" as a production service</td><td>Nothing. This is the trap.</td><td><strong>The incumbent is automated, not human.</strong> Fiverr sells generic avatar video at <strong>$5–60</strong>, and the self-serve SaaS floor is <strong>~$3–4 per finished minute</strong>. Selling avatar minutes cannot clear a meaningful hourly rate — unlike a market where a person charges thousands for the same output.</td><td><span class="badge no">NO</span></td></tr>
+      <tr><td class="num">8</td><td>Supplement VSL / testimonial advertorial</td><td>Looks like the highest revenue on the board.</td><td><strong>16 CFR Part 465: up to $53,088 per violation</strong>, and exposure scales with impressions — the wrong direction for a volume operator. Health-benefit claims need RCT-grade evidence. If you build it at all, cast it as expert <em>explanation</em>, never a customer recounting a personal result.</td><td><span class="badge no">NO</span></td></tr>
+      <tr><td class="num">9</td><td><strong>AI news reader</strong> — the original question</td><td>Technically excellent: best-in-class seams, benchmark built for broadcasting.</td><td><strong>27 views per upload at a billion-dollar broadcaster.</strong> No documented earner anywhere. Four written rules against it. $2.60 RPM even if it worked.</td><td><span class="badge no">NO</span></td></tr>
+      <tr><td class="num">10</td><td>High-volume AI shorts for YouTube ad revenue</td><td>Cheap to produce at scale.</td><td>$0.07–0.20 per 1,000 views, and a within-channel <strong>60% RPM collapse</strong> in months with Shorts — worst at 21+/month, which is exactly the volume this plan implies.</td><td><span class="badge no">NO</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>The single best first move, and the most overrated option</h3>
+  <p><strong>Best first move:</strong> one vertical, presenter-fronted, 16-second clip with an original script, on the format you already monetize per-view. It uses the model exactly where it is strongest, needs no new distribution, costs electricity, and its defect rate is absorbed by curation rather than billed to a client.</p>
+  <p><strong>Most overrated:</strong> selling avatar video as a service. The instinct is right that this model plus owned hardware gives a cost edge over a $4-per-minute API — but the buyer's alternative is not a human crew, it is a $5 Fiverr gig or a $3/minute self-serve tool. The one exception is two-person single-shot dialogue, which those alternatives genuinely cannot produce.</p>
+
+  <div class="call warn"><span class="tag">Two build rules from the source, easy to get wrong</span>
+    <p><strong>Pass explicit bounding boxes for person1 and person2</strong> in the multi-person path. The no-bbox fallback simply splits the frame down the middle, and the report names attention leakage onto background people as a known failure mode — extra people in frame can only be given a <em>silent</em> audio condition.</p>
+    <p><strong>Test v1.0 against v1.5 for two-person work.</strong> On the authors' own numbers v1.0 wins that specific comparison (2.768 vs 2.730), even though 1.5 wins on seams and lip-sync.</p>
+  </div>
+
+  <div class="call bad"><span class="tag">The gate before you promise any client anything</span>
+    <p><strong>Render the same 16-second script twice from one reference photo — once in English, once in your target language — and watch the mouth.</strong> The published benchmark covers <strong>Chinese and English only</strong>, across 508 pairs. Every non-English use case above is unproven until that test passes, and it costs about a dollar to run.</p>
+  </div>
+</div></section>
+
+<section id="test"><div class="wrap">
+  <div class="sec-no">06 — The cheapest decisive test</div>
+  <h2>Twenty cents settles the one thing reading code cannot</h2>
+  <p>Before installing 42 GB and fighting a Blackwell CUDA rebuild, buy the answer. <strong>WaveSpeed.ai is the only host serving Avatar&nbsp;1.5</strong>, at $0.04 per video-second at 480p and $0.08 at 720p, five-second minimum, 64-second maximum. Sign-up includes <strong>$1 of free credit with no card</strong> — five free 480p renders.</p>
+  <p>Critically, its endpoint takes an <span class="mono">image</span> (a portrait photo) plus <span class="mono">audio</span>, <span class="mono">prompt</span>, <span class="mono">resolution</span> and <span class="mono">seed</span> — and <em>no</em> aspect parameter. That is the <span class="mono">ai2v</span> path. So:</p>
+  <ul>
+    <li><strong>Test 1 — the vertical question.</strong> Submit a <strong>portrait</strong> reference photo at 720p. If the returned video comes back taller than it is wide, the bucket behaviour I traced in the source holds end-to-end, and vertical is real. Cost: <strong>$0.40</strong>, or free on the trial credit.</li>
+    <li><strong>Test 2 — does the face survive.</strong> Same photo, 60 seconds of clean TTS, 720p. Watch for identity drift and the reddening lips. Cost: <strong>$4.80.</strong></li>
+    <li><strong>Test 3 — free, no signup.</strong> The official HuggingFace Space <span class="mono">victor/LongCat-Video-Avatar-1.5</span> runs the real INT8 8-step pipeline on ZeroGPU, hard-locked to 5.0 seconds. Roughly two renders a day on the free tier. Good enough to judge lip-sync on your own reference photo.</li>
+  </ul>
+  <div class="call"><span class="tag">Then, and only then</span>
+    <p>If the portrait test passes and the face holds for a minute, install locally on the 96 GB card — because at that point your marginal cost per video is electricity, and the whole economic argument changes. If it fails, you have spent five dollars instead of a weekend.</p>
+  </div>
+</div></section>
+
+<section id="numbers"><div class="wrap">
+  <div class="sec-no">07 — The numbers, with their sources</div>
+  <h2>Everything load-bearing, and how much to trust it</h2>
+
+  <h3>Quality, as measured by the authors themselves</h3>
+  <p>770 crowdsourced raters, <strong>13,240 judgments</strong>, 508 image-audio pairs, 1–5 anthropomorphism scale. Read this table honestly: everything clusters at 3.0–3.4 out of 5, and the report itself concedes "current virtual human models still face a considerable gap before achieving highly realistic human-likeness."</p>
+  <div class="tbl"><table>
+    <thead><tr><th>System</th><th class="num">Single-person ↑</th><th class="num">Multi-person ↑</th><th class="num">Lip-sync issues ↓</th><th class="num">Frame jumpcuts ↓</th></tr></thead>
+    <tbody>
+      <tr><td>LC-Avatar <strong>1.0</strong></td><td class="num win">3.367</td><td class="num win">2.768</td><td class="num">37.0%</td><td class="num">7.0%</td></tr>
+      <tr><td>LC-Avatar <strong>1.5</strong></td><td class="num">3.336</td><td class="num">2.730</td><td class="num win">31.6%</td><td class="num win">0.8%</td></tr>
+      <tr><td>InfiniteTalk <span class="badge go">Apache-2.0</span></td><td class="num">3.334</td><td class="num">2.339</td><td class="num">32.7%</td><td class="num lose">13.9%</td></tr>
+      <tr><td>HeyGen</td><td class="num">3.208</td><td class="num">—</td><td class="num">33.3%</td><td class="num">1.1%</td></tr>
+      <tr><td>OmniHuman-1.5</td><td class="num">3.052</td><td class="num">—</td><td class="num">40.7%</td><td class="num">3.6%</td></tr>
+      <tr><td>Kling Avatar 2.0</td><td class="num">2.953</td><td class="num">—</td><td class="num">38.1%</td><td class="num">3.8%</td></tr>
+      <tr><td>OmniAvatar</td><td class="num">2.933</td><td class="num">—</td><td class="num lose">58.4%</td><td class="num">6.4%</td></tr>
+      <tr><td>Hedra</td><td class="num">2.908</td><td class="num">—</td><td class="num lose">61.8%</td><td class="num">5.0%</td></tr>
+    </tbody>
+  </table></div>
+  <p>Three things in that table deserve saying out loud:</p>
+  <ul>
+    <li><strong>1.5 is not better than 1.0</strong> on human-likeness, and it is a statistical tie with <strong>InfiniteTalk, which is Apache-2.0 and from the same team.</strong> The upgrade is real in seams and lip-sync, not in overall realism.</li>
+    <li>The report's claim of "majority preference against all three competitors" is <strong>false for HeyGen</strong>: the A/B was 48.7% win / 11.1% tie / <strong>40.1% loss</strong>. That is not a majority.</li>
+    <li><strong>Facial-expression naturalness is 1.5's worst dimension, 6th of 8</strong> (7.0% issues against OmniHuman-1.5's 1.2%). For a static seated read this matters less than for performance content — but it is why the output can feel subtly off.</li>
+  </ul>
+  <div class="call warn"><span class="tag">How much evidence is actually here</span>
+    <p>The 1.5 tech report contains <strong>zero standard automatic metrics</strong> — no Sync-C, Sync-D, FID, FVD or CSIM anywhere in 24 pages, despite the paper's own introduction claiming "extensive evaluations comprising both comprehensive automatic metrics and rigorous human studies." Two tables total. Every competitive claim rests on the team's own human ratings, plus qualitative side-by-side frame grids. On the one real metric table they ever published (the 1.0 report), LongCat was <strong>5th of 8 on identity preservation</strong> (CSIM 0.620 vs Kling's 0.670, HeyGen's 0.657) and lost FVD to Hedra, winning FID and lip-sync.</p>
+  </div>
+
+  <h3>Limits worth knowing before you build on it</h3>
+  <ul>
+    <li><strong>Chinese and English only.</strong> The 508-case benchmark states "languages (Chinese/English)" and the model card repeats it. There is <em>no</em> evidence of lip-sync quality in any other language. The "99 languages" claim circulating online traces to AI-generated affiliate sites, not to Meituan. Whisper-large-v3 is multilingual, so other languages may work — but nobody has shown it.</li>
+    <li><strong>25 fps, not 30.</strong> The avatar path hardcodes <span class="mono">save_fps = 25</span>. The "720p 30fps" headline belongs to the base text-to-video model.</li>
+    <li><strong>Motion repetition is an admitted limitation.</strong> The report's own future-work section: existing methods "over-rely on fixed reference frames," which "inevitably leads to motion repetition and unnatural camera transitions." A multi-minute read will look repetitive by the authors' own account.</li>
+    <li><strong>INT8 does not make it faster.</strong> <span class="mono">QuantizedLinear.forward</span> rematerializes a full bf16 weight every forward pass, so matmuls still run in bf16 plus a dequant. It is storage compression. On a card with headroom there is no reason to use it.</li>
+    <li><strong>Adoption is thin.</strong> The official repo shows <strong>1,656 downloads last month</strong> for a model released in May 2026. A third-party GGUF ComfyUI port has <strong>12,024</strong> — that is where the community actually is. I found no independent adversarial hands-on review of 1.5 by anyone outside the authors.</li>
+    <li><strong>Audio must contain a separable vocal.</strong> The pipeline runs a vocal separator first and hard-asserts <span class="mono">"No vocal detected"</span> if it fails. Clean TTS is fine; a music-heavy bed is not.</li>
+  </ul>
+
+  <h3>Where to run it, and what each route costs</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>Route</th><th>Serves 1.5?</th><th class="num">Cost / finished min</th><th>Catch</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Your RTX 6000 Pro 96 GB</strong></td><td class="win">yes, bf16</td><td class="num win">electricity</td><td>cu128 torch ≥2.7 rebuild; flash_attn against it</td></tr>
+      <tr><td>WaveSpeed.ai</td><td class="win">yes</td><td class="num">$2.40 (480p) / $4.80 (720p)</td><td>64 s max clip; $1 free credit, no card</td></tr>
+      <tr><td>HuggingFace Space (official)</td><td class="win">yes</td><td class="num win">free</td><td>locked to exactly 5.0 s; ~2 renders/day free</td></tr>
+      <tr><td>Rented H100 / L20-class</td><td class="win">yes</td><td class="num">$0.30–$1.00 (480p)</td><td>you still do the whole install</td></tr>
+      <tr><td>fal.ai</td><td class="lose">no — 1.0 only</td><td class="num lose">$9.00 / $18.00</td><td>3.75× WaveSpeed for the older model</td></tr>
+      <tr><td>Replicate · RunPod Hub · Novita · Together · Baseten</td><td class="lose">none</td><td class="num">—</td><td>no LongCat hosting at all</td></tr>
+      <tr><td>ComfyUI + community GGUF</td><td class="win">yes</td><td class="num win">electricity</td><td>third-party quants; Kijai's repacks are 1.0 only</td></tr>
+    </tbody>
+  </table></div>
+  <p>There is <strong>no official Meituan hosted API</strong>. The sites ranking for "LongCat video" — longcat-video.org, longcat-video.net, longcatai.net — are third-party resellers, and one of them says so on its own page. Do not take spec numbers from them; several of the figures circulating as fact originate there. The repo's own <span class="mono">run_streamlit.py</span> cannot do avatar at all: it loads only the base checkpoint and has no audio input.</p>
+</div></section>
+
+</main>
+
+<footer><div class="wrap">
+  <p><strong>How this was put together.</strong> The repo was cloned and read; weight sizes come from the HuggingFace API file listing; quality figures were extracted from the two Avatar tech-report PDFs; speed figures come from two users' measurements in repo issues #115 and #117, which reconcile via the hardware ratio; policy text was pulled from the live policy pages and quoted at length. Claims were then adversarially re-checked by independent agents, and several of my own earlier readings were corrected as a result — including the widely-repeated "landscape only" claim, which is true of one code path and false of the other.</p>
+  <p style="color:var(--dimmer);margin-top:14px">Nothing here has been built, installed, bought, or posted. The vertical-output finding is verified in source and still untested in output; the language question is untested; and throughput on Blackwell is unmeasured. Those three are the tests, and together they cost about five dollars.</p>
+</div></footer>
+
+<script>
+// ---- signature: the segment chain ----
+var FPS=25, NF=93, NC=13;
+var first=NF/FPS, step=(NF-NC)/FPS;   // 3.72s, 3.20s
+var chain=document.getElementById('chain'),
+    ruler=document.getElementById('ruler'),
+    len=document.getElementById('len'),
+    out=document.getElementById('out'),
+    spec=document.getElementById('chain-spec');
+
+function draw(n){
+  var dur=first+(n-1)*step;
+  out.textContent=dur.toFixed(1)+' s';
+  spec.textContent=n+(n===1?' segment · ':' segments · ')+dur.toFixed(1)+' s · 25 fps';
+  // cap rendered blocks so 94 segments stay legible
+  var show=Math.min(n,40), condensed=n>show;
+  chain.innerHTML=''; ruler.innerHTML='';
+  for(var i=0;i<show;i++){
+    var b=document.createElement('div');
+    b.className='blk';
+    // drift wash: phosphor -> drift magenta along the chain
+    var t=show>1?i/(show-1):0;
+    var mix=Math.pow(t,1.35);
+    b.style.background='color-mix(in oklab, var(--drift) '+(mix*100).toFixed(1)+'%, var(--phos))';
+    var t0=(i===0?0:first+(i-1)*step);
+    b.title='segment '+(i+1)+' · starts '+t0.toFixed(2)+'s · 93 frames'+(i?' · 13 reused':'');
+    chain.appendChild(b);
+  }
+  var ticks=Math.min(show,8), every=Math.ceil(show/ticks);
+  for(var j=0;j<show;j++){
+    var s=document.createElement('span');
+    if(j%every===0){ var tt=(j===0?0:first+(j-1)*step); s.textContent=tt.toFixed(1)+'s'; }
+    ruler.appendChild(s);
+  }
+  if(condensed) spec.textContent+=' · showing first '+show;
+}
+len.addEventListener('input',function(){draw(+len.value)});
+draw(+len.value);
+
+// ---- copy blocks ----
+function cp(btn){
+  var pre=btn.parentNode.querySelector('pre');
+  navigator.clipboard.writeText(pre.innerText).then(function(){
+    var o=btn.textContent; btn.textContent='copied'; btn.classList.add('ok');
+    setTimeout(function(){btn.textContent=o; btn.classList.remove('ok')},1400);
+  });
+}
+</script>
+</body>
+</html>
