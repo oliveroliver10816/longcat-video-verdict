@@ -179,6 +179,7 @@ footer p{max-width:70ch}
   <a href="#use">What it's worth</a>
   <a href="#test">The test</a>
   <a href="#numbers">Numbers</a>
+  <a href="#gaps">Gaps</a>
 </div></nav>
 
 <header class="hero"><div class="wrap">
@@ -281,15 +282,22 @@ torchrun --nproc_per_node=1 run_demo_avatar_single_audio_to_video.py \
   <h3>What it costs, measured rather than claimed</h3>
   <p>Meituan publishes no VRAM figure and no timing figure anywhere — not the README, not the model card, not either tech report. The only real numbers come from two users who measured independently and then reconciled:</p>
   <div class="tbl"><table>
-    <thead><tr><th>Source</th><th>Card</th><th class="num">s / 3.72 s segment</th><th class="num">s / step</th><th class="num">GPU-hr per finished minute</th></tr></thead>
+    <thead><tr><th>Source</th><th>Hardware</th><th>What was actually measured</th><th class="num">Trust</th></tr></thead>
     <tbody>
-      <tr><td>Issue #115 thread</td><td>H100 SXM 80 GB</td><td class="num">62.7</td><td class="num">7.8</td><td class="num">0.33</td></tr>
-      <tr><td>Issue #117</td><td>L20 48 GB</td><td class="num">184.6</td><td class="num">23.1</td><td class="num">0.96</td></tr>
+      <tr><td>PR #115 thread</td><td>1× H100 SXM 80 GB</td><td>480p, 1 segment, 8 distill steps, official script + <span class="mono">--use_int8</span> = <strong>62.7 s</strong>. GPU count, resolution and segment count all stated.</td><td class="num win">clean</td></tr>
+      <tr><td>Issue #117</td><td>"L20"</td><td>The repo's own ~82 s example audio → <strong>80 minutes</strong>, INT8 + distill, default 93 frames. Reporter's words: "basically unusable".</td><td class="num warnc">partial</td></tr>
     </tbody>
   </table></div>
-  <p>Those two agree: 23.1 ÷ 7.8 = <strong>2.96×</strong>, about the right L20-to-H100 gap. Both are 480p with INT8 and distillation. At those rates, renting costs roughly <strong>$0.30–$1.00 per finished minute at 480p</strong>. Cost is not what stops this project.</p>
+  <div class="call warn"><span class="tag">Correcting my own first reading of this</span>
+    <p>I initially derived "184.6 s per segment, 23.1 s per step" from issue #117 and claimed the two measurements reconciled at a clean 2.96× hardware ratio. <strong>That was over-claimed and I've withdrawn it.</strong> Issue #117 states neither GPU count nor resolution — and every avatar-1.5 command in the README is <em>two</em>-GPU, so the per-GPU-hour figure could be double. Segment count is a CLI argument the reporter never quoted. Worse, an 80-minute total divided by segments cannot be a per-step cost, because it absorbs one-time loading of the INT8 DiT, Whisper, UMT5, the VAE and the ONNX vocal separator, plus separation, VAE decode, and the re-encode below.</p>
+    <p><strong>Treat #117 as "80 minutes for 82 seconds of audio on L20-class hardware" and nothing more.</strong> The H100 figure is the one clean anchor.</p>
+  </div>
+  <div class="call bad"><span class="tag">The scaling defect that matters most for long video</span>
+    <p>After <em>every</em> segment, the official script re-encodes the <strong>entire accumulated video</strong> from scratch and re-muxes the audio. That is <strong>O(n²)</strong> in segment count: by segment 26 it is re-encoding ~2,093 frames, again. So long renders degrade superlinearly — the five-minute read is far worse than 94× the cost of one segment, and this, not the model, is why #117's reporter got 80 minutes.</p>
+  </div>
+  <p>From the clean H100 anchor — 62.7 s per 3.72 s segment at 480p — renting lands around <strong>$0.30–$1.00 per finished minute at 480p</strong>, before the O(n²) penalty. Cost is not what stops this project.</p>
   <div class="call"><span class="tag">On your rig specifically</span>
-    <p>The full bf16 weight set is <strong>48.9 GB</strong> — DiT 31.7, text encoder ~11.4, Whisper 3.1, LoRA 2.5, VAE 0.3 — all resident at once, because the shipped code calls <span class="mono">pipe.to(gpu)</span> with no offloading. Your <strong>RTX 6000 Pro Blackwell 96 GB runs that alone</strong>, with ~47 GB spare for activations. No INT8, no quantization, no community patch, no renting. Run it single-GPU on that card and leave the 5090 for the audio and encode work — do <em>not</em> pair them with <span class="mono">context_parallel_size=2</span>, because context parallel splits the sequence evenly and the 32 GB card becomes the bottleneck.</p>
+    <p>The full bf16 weight set is <strong>47.3 GiB (≈50.8 GB)</strong> resident at once — DiT 29.53, UMT5 text encoder 10.58, Whisper 5.75, DMD LoRA 1.17, VAE 0.24 — because the shipped code calls <span class="mono">pipe.to(gpu)</span> and the repo contains no offload, <span class="mono">device_map</span> or <span class="mono">init_empty_weights</span> anywhere. The INT8 path is <strong>32.5 GiB (≈34.9 GB)</strong>. Your <strong>RTX 6000 Pro Blackwell 96 GB runs the bf16 path alone</strong>, with ~45 GB spare for activations. No INT8, no quantization, no community patch, no renting. Run it single-GPU on that card and leave the 5090 for the audio and encode work — do <em>not</em> pair them with <span class="mono">context_parallel_size=2</span>, because context parallel splits the sequence evenly and the 32 GB card becomes the bottleneck.</p>
   </div>
   <div class="call warn"><span class="tag">First thing that will break</span>
     <p><span class="mono">requirements.txt</span> pins <span class="mono">torch==2.6.0</span> and the README installs <span class="mono">torch 2.6.0+cu124</span>. <strong>cu124 ships no <span class="mono">sm_120</span> kernels, and both your cards are sm_120.</strong> You need a cu128 build of torch ≥ 2.7 and <span class="mono">flash_attn</span> rebuilt against it — or switch the attention backend to xformers/SDPA in <span class="mono">weights/LongCat-Video/dit/config.json</span>, which the README says is supported. Also: <span class="mono">torchao==0.17.0</span> is broken on torch 2.6; known-good pairs are 2.6.0+0.10.0 or 2.7.1+0.7.</p>
@@ -505,6 +513,22 @@ torchrun --nproc_per_node=1 run_demo_avatar_single_audio_to_video.py \
     </tbody>
   </table></div>
   <p>There is <strong>no official Meituan hosted API</strong>. The sites ranking for "LongCat video" — longcat-video.org, longcat-video.net, longcatai.net — are third-party resellers, and one of them says so on its own page. Do not take spec numbers from them; several of the figures circulating as fact originate there. The repo's own <span class="mono">run_streamlit.py</span> cannot do avatar at all: it loads only the base checkpoint and has no audio input.</p>
+</div></section>
+
+<section id="gaps"><div class="wrap">
+  <div class="sec-no">08 — What this does not answer</div>
+  <h2>Six gaps, listed because they change decisions</h2>
+  <ul>
+    <li><strong>Every price above is a cost per <em>rendered</em> minute, not per <em>usable</em> minute.</strong> With a 31.6% lip-sync and 45.0% harmony defect rate, you will discard takes. A realistic reject-and-regenerate multiplier of 1.5–3× puts WaveSpeed's 720p rate at roughly <strong>$7–14 per usable minute</strong>, not $4.80. This applies to every figure on this page, including the self-hosted ones — where it costs time instead of money.</li>
+    <li><strong>The most decision-relevant number is in your own dashboard, and it's free.</strong> Meta publishes no per-view rate, so nobody can model per-view income from outside — but since March 2026 your Professional Dashboard shows <strong>Qualified Views and an Earnings Rate</strong> per 1,000. Your own historical Earnings Rate on your existing formats is the only trustworthy benchmark for whether a presenter format pays. Pull it before building anything.</li>
+    <li><strong>Voice is unpriced here, and a talking presenter is mostly voice.</strong> This page costs the pixels. No TTS vendor, quality tier, latency or per-minute rate has been assessed, and the model needs a clean separable vocal as input. A bad voice sinks a good render.</li>
+    <li><strong>Vertical output may not clear TikTok's own spec.</strong> Their stated requirement is 1080p or higher; the portrait bucket is <strong>736×1248</strong>. That needs an upscale stage which nothing here has specified or priced.</li>
+    <li><strong>Episode-to-episode consistency is untested.</strong> Can the same host be reproduced next week — seed determinism, identity drift across sessions, reference-image reuse? That is the production requirement for any recurring format, and no one has measured it. Identity was also this model's weakest automatic metric.</li>
+    <li><strong>One alternative deserves a look if the portrait test fails: Wan2.2-S2V</strong> supports <strong>native 9:16</strong> rather than the nearest-bucket approximation. If the $0.40 test comes back landscape, that is where to go next.</li>
+  </ul>
+  <div class="call warn"><span class="tag">And the question worth asking before any of it</span>
+    <p><strong>Does the format need a talking head at all?</strong> For a 30-second vertical news clip, the real competitor is a still image with slow motion, captions and a voiceover — cheaper, faster, no defect rate, no synthetic-human disclosure. Nothing here has benchmarked a presenter against that. The presenter's advantage is that it satisfies the originality rules a slideshow trips; whether viewers reward it is a separate, untested question.</p>
+  </div>
 </div></section>
 
 </main>
